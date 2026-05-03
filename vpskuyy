@@ -1,0 +1,61 @@
+#!/bin/bash
+# Script bersihkan VPS ke normal - Jalankan sebagai root
+
+set -e  # stop jika ada error
+
+echo "=== MEMBERSIHKAN VPS ==="
+
+# 1. Hapus cache package manager
+echo "[1] Membersihkan APT cache..."
+apt clean
+apt autoclean
+apt autoremove -y
+
+# 2. Hapus log lama (> 30 hari)
+echo "[2] Membersihkan log sistem..."
+find /var/log -type f -name "*.log" -mtime +30 -delete
+find /var/log -type f -name "*.gz" -delete
+journalctl --rotate
+journalctl --vacuum-time=7d
+
+# 3. Hapus file sementara
+echo "[3] Menghapus temporary files..."
+rm -rf /tmp/*
+rm -rf /var/tmp/*
+rm -rf ~/.cache/*
+
+# 4. Kosongkan trash semua user
+echo "[4] Mengosongkan trash..."
+rm -rf /root/.local/share/Trash/*
+rm -rf /home/*/.local/share/Trash/* 2>/dev/null
+
+# 5. Hapus package yang tidak diperlukan (orphaned)
+echo "[5] Menghapus paket tak terpakai..."
+deborphan | xargs apt-get -y remove --purge 2>/dev/null || true
+
+# 6. Bersihkan fail2ban (jika ada)
+if command -v fail2ban-client &> /dev/null; then
+    echo "[6] Reset fail2ban bans..."
+    fail2ban-client unban --all
+fi
+
+# 7. Hapus history command user
+echo "[7] Menghapus command history..."
+history -c
+rm -f ~/.bash_history
+for user_home in /home/*; do
+    rm -f $user_home/.bash_history
+    rm -f $user_home/.zsh_history
+done
+
+# 8. Restart service critical (opsional)
+echo "[8] Restart service penting..."
+systemctl restart cron sshd rsyslog || true
+
+# 9. Tampilkan disk usage setelah bersih
+echo ""
+echo "=== STATUS DISK SETELAH BERSIH ==="
+df -h /
+
+echo ""
+echo "✅ VPS dibersihkan ke normal!"
